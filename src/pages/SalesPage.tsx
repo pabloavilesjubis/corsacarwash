@@ -23,6 +23,7 @@ import { ExportarVentasModal } from '../components/ExportarVentasModal'
 import { buildTicketArgsFromSale } from '../lib/ticket/fromSale'
 import { emisorParaTicket, exigirEmisor } from '../lib/fiscal/emisor'
 import { formatearFechaHora } from '../utils/fecha'
+import { tarjetaTicketDeOrden } from '../services/clientes-frecuentes.service'
 
 const PRESETS = [
   { id: 'hoy',        label: 'Hoy' },
@@ -283,9 +284,10 @@ export function SalesPage() {
     try {
       // El emisor es el de la sucursal donde se vendió, no el de la que está
       // abierta ahora: es el que va dentro de su DTE.
-      const dte = await dteDe(s)
+      // La tarjeta de cliente frecuente sale como estaba en esa venta (0087).
+      const [dte, tarjeta] = await Promise.all([dteDe(s), tarjetaTicketDeOrden(s.order_id)])
       const emisor = await emisorParaTicket(s.branch_id, !!dte)
-      await imprimirTicketEnSegundoPlano(buildTicketArgsFromSale(s, emisor, s.branch_name || (currentBranch as any)?.name, dte))
+      await imprimirTicketEnSegundoPlano({ tarjeta, ...buildTicketArgsFromSale(s, emisor, s.branch_name || (currentBranch as any)?.name, dte) })
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'No se pudo abrir el ticket')
     }

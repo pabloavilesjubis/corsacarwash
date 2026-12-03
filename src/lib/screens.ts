@@ -60,6 +60,8 @@ export const SCREENS: readonly ScreenDef[] = [
   // obligaría a correr una migración antes de que la pantalla aparezca.
   { key: 'machines',    path: '/machines',    label: 'Análisis de máquinas',     permission: 'plc.read',            section: 'administracion' },
   { key: 'customers',   path: '/customers',   label: 'Clientes',                 permission: 'screens.customers',   section: 'administracion' },
+  // Tarjeta de cliente frecuente (0087): ranking y promoción activa.
+  { key: 'loyalty',     path: '/clientes-frecuentes', label: 'Clientes frecuentes', permission: 'screens.loyalty',   section: 'administracion' },
   { key: 'analytics',   path: '/analytics',   label: 'Inteligencia de negocio',  permission: 'screens.analytics',   section: 'administracion' },
   { key: 'cash_closes', path: '/cierres-caja', label: 'Cierres de caja',          permission: 'screens.cash_closes', section: 'administracion' },
   { key: 'receivables', path: '/receivables', label: 'Cuentas por cobrar',       permission: 'screens.receivables', section: 'administracion' },

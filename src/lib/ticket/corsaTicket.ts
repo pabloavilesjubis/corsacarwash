@@ -170,6 +170,27 @@ export interface TicketOrdenDeLavado {
   cliente?: string
 }
 
+/**
+ * Tarjeta de cliente frecuente (0087): la promoción activa, como estaba en
+ * esta venta. Un carrito por lavado: negro = lavado hecho, en blanco = por
+ * hacer; el último, encerrado en un círculo, es el premio. Todos los carros
+ * del cliente suman a la misma tarjeta.
+ */
+export interface TicketTarjeta {
+  promocion: string
+  premio: string
+  lavadosRequeridos: number
+  /** Carritos llenos de la tarjeta actual (una recién completada sale llena). */
+  sellos: number
+  completa: boolean
+  /** Premios ganados y todavía sin entregar. */
+  disponibles: number
+  /** El premio entregado en esta misma venta. */
+  entregadoHoy?: string | null
+  /** Lavados del cliente con nosotros, de siempre. */
+  lavadosTotales: number
+}
+
 export interface TicketArgs {
   emisor: TicketEmisor
   venta: TicketVenta
@@ -191,6 +212,8 @@ export interface TicketArgs {
    * lavados y de qué período. El detalle por carro va en el CCF.
    */
   consolidado?: { lavados: number; desde: string; hasta: string }
+  /** Tarjeta de cliente frecuente del cliente de la venta (0087). */
+  tarjeta?: TicketTarjeta
 }
 
 // ─── Helpers ─────────────────────────────────────────────────
@@ -239,10 +262,28 @@ function marcaAspirado(aspirado: boolean): string {
        </svg>`
 }
 
+/**
+ * Carrito de la tarjeta de cliente frecuente, de perfil. Lleno = lavado
+ * hecho (negro con las ventanas en blanco); en blanco = por hacer (sólo el
+ * contorno). Trazo SVG y no un emoji: la térmica imprime igual en cualquier
+ * PC, con o sin la fuente.
+ */
+const CARRO_CUERPO = 'M1.6 15.2V12.6c0-.7.5-1.3 1.2-1.5l3.1-.8 2.7-3.2c.4-.5 1-.8 1.7-.8h5.1c.7 0 1.3.3 1.7.8l2.6 3.1 2 .5c.7.2 1.2.8 1.2 1.5v2.8c0 .5-.4.9-.9.9h-1.4a2.5 2.5 0 0 0-5 0H8.6a2.5 2.5 0 0 0-5 0H2.5c-.5 0-.9-.4-.9-.9z'
+const CARRO_VENTANAS = 'M8.3 10.2l1.9-2.3c.2-.2.4-.3.7-.3h2v2.6zM14.1 7.6h1.1c.3 0 .5.1.7.3l1.9 2.3h-3.7z'
+function carrito(lleno: boolean, premio: boolean): string {
+  const svg = lleno
+    ? `<svg viewBox="0 0 24 24"><path d="${CARRO_CUERPO}" fill="#000"/><path d="${CARRO_VENTANAS}" fill="#fff"/>`
+      + `<circle cx="6.1" cy="16.1" r="1.9" fill="#000"/><circle cx="17.9" cy="16.1" r="1.9" fill="#000"/></svg>`
+    : `<svg viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="1.3" stroke-linejoin="round">`
+      + `<path d="${CARRO_CUERPO}"/><path d="${CARRO_VENTANAS}"/>`
+      + `<circle cx="6.1" cy="16.1" r="1.9" fill="#fff"/><circle cx="17.9" cy="16.1" r="1.9" fill="#fff"/></svg>`
+  return `<span class="carrito${premio ? ' premio' : ''}${lleno ? ' lleno' : ''}">${svg}</span>`
+}
+
 // ─── Generador ───────────────────────────────────────────────
 
 export function buildCorsaTicketHTML(args: TicketArgs): string {
-  const { emisor: e, venta: v, operacion: op, dte: d = {}, cliente: cli, atendio, redencion, seguroLluvia, cortesia, ordenDeLavado, creditoDiferido, consolidado } = args
+  const { emisor: e, venta: v, operacion: op, dte: d = {}, cliente: cli, atendio, redencion, seguroLluvia, cortesia, ordenDeLavado, creditoDiferido, consolidado, tarjeta: t } = args
 
   const programa = resolveServiceProgram(op.servicio)
   const tipoLabel = creditoDiferido ? 'VENTA AL CRÉDITO'
@@ -409,6 +450,28 @@ export function buildCorsaTicketHTML(args: TicketArgs): string {
          <div class="dte-title">Documento tributario electrónico</div>
          <div class="dte-pending-text">Pendiente de transmisión al Ministerio de Hacienda</div>
        </div>`
+
+  /**
+   * Tarjeta de cliente frecuente: un carrito por lavado. Va después de los
+   * totales, como en ChuchoWash: es lo que el cliente mira al guardar el
+   * ticket. Una venta anulada no imprime tarjeta.
+   */
+  const faltan = t ? t.lavadosRequeridos - t.sellos : 0
+  const tarjetaBlock = t && d.estado !== 'INVALIDATED' ? `
+    <div class="tarjeta">
+      <div class="tarjeta-head">
+        <span class="tarjeta-title">Tarjeta cliente frecuente</span>
+        <span class="tarjeta-name">${esc(t.promocion)}</span>
+      </div>
+      <div class="carritos">${Array.from({ length: t.lavadosRequeridos }, (_, i) =>
+        carrito(i < t.sellos, i === t.lavadosRequeridos - 1)).join('')}</div>
+      ${t.completa
+        ? `<div class="tarjeta-win">¡TARJETA COMPLETA! Ganaste: ${esc(t.premio)}</div>`
+        : `<div class="tarjeta-line">Llevas <b>${t.sellos} de ${t.lavadosRequeridos}</b> · te ${faltan === 1 ? 'falta 1' : `faltan ${faltan}`} para: <b>${esc(t.premio)}</b></div>`}
+      ${t.entregadoHoy ? `<div class="tarjeta-line strong">Premio entregado hoy: ${esc(t.entregadoHoy)}</div>` : ''}
+      ${t.disponibles > 0 ? `<div class="tarjeta-line strong">${t.disponibles === 1 ? 'Tienes 1 premio' : `Tienes ${t.disponibles} premios`} por reclamar en tu próxima visita</div>` : ''}
+      <div class="tarjeta-meta"><span>Todos tus carros suman</span><span>Lavados con nosotros: ${t.lavadosTotales}</span></div>
+    </div>` : ''
 
   const qrBlock = d.qrUrl
     ? `<div class="qr-block">
@@ -668,6 +731,21 @@ export function buildCorsaTicketHTML(args: TicketArgs): string {
   }
   .redencion-note { font-size: 8.5px; font-weight: 600; line-height: 1.25; margin-top: 3px; }
 
+  /* ── Tarjeta cliente frecuente: un carrito por lavado ── */
+  .tarjeta { border: 1.5px dashed #000; padding: 2px 4px 3px; margin: 4px 0 1px; text-align: center; }
+  .tarjeta-head { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; }
+  .tarjeta-title { font-size: 8px; font-weight: 900; letter-spacing: 0.1em; text-transform: uppercase; white-space: nowrap; }
+  .tarjeta-name { font-size: 10.5px; font-weight: 900; text-align: right; min-width: 0; }
+  .carritos { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 3px; margin: 2px 0 1px; }
+  .carrito { width: 31px; height: 26px; display: inline-flex; align-items: center; justify-content: center; }
+  .carrito svg { width: 31px; height: 31px; }
+  .carrito.premio { width: 31px; height: 31px; border: 1.5px solid #000; border-radius: 50%; }
+  .carrito.premio svg { width: 24px; height: 24px; }
+  .tarjeta-line { font-size: 10px; font-weight: 600; }
+  .tarjeta-line.strong { font-weight: 900; }
+  .tarjeta-win { border: 2px solid #000; font-size: 11px; font-weight: 900; padding: 1px 2px; margin-top: 1px; }
+  .tarjeta-meta { display: flex; justify-content: space-between; gap: 6px; font-size: 8.5px; font-weight: 600; margin-top: 1px; }
+
   /* Espacio para que la cuchilla no corte información */
   .bottom-pad { height: 8px; }
 
@@ -723,7 +801,9 @@ export function buildCorsaTicketHTML(args: TicketArgs): string {
         <div class="totals-row total"><span class="k">TOTAL</span><span class="v">${money(v.total)}</span></div>
         ${v.metodoPago ? `<div class="pay-row"><span>Pago</span><span>${esc(v.metodoPago)}</span></div>` : ''}
       </div>
-    </div>`}
+    </div>
+
+    ${tarjetaBlock}`}
 
     <div class="footer">
       <span class="footer-thanks">¡Gracias por su preferencia!</span>

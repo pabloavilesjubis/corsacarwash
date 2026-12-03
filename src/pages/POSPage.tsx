@@ -49,6 +49,8 @@ import { formatearFechaHora } from '../utils/fecha'
 import { cargarAcuerdos, PRECIOS_LISTA, type CodigoServicio } from '../lib/flotillas/precios'
 import { tarifarioVigente } from '../lib/clientes/tarifario'
 import { beneficioVigente } from '../lib/beneficios/beneficios'
+import { entregarPremio, tarjetaDeCliente, tarjetaTicketDeOrden, type TarjetaFrecuente } from '../services/clientes-frecuentes.service'
+import { TarjetaFrecuenteBanner } from '../components/pos/TarjetaFrecuente'
 
 /**
  * Cuánto espera el POS el sello antes de imprimir sin él. Hacienda suele
@@ -1369,6 +1371,28 @@ export function POSPage() {
   // El dueño de la venta: el de la flotilla, el cliente en caja o, con un
   // grupo elegido desde Flotilla, el miembro al que se factura.
   const clienteVenta = mode === 'flotilla' ? null : (customer ?? facturarA)
+  // Tarjeta de cliente frecuente (0087) del cliente de la venta; se carga más abajo.
+  const [tarjetaFrecuente, setTarjetaFrecuente] = useState<TarjetaFrecuente | null>(null)
+  const [entregarPremioAhora, setEntregarPremioAhora] = useState(false)
+  const puedeEntregarPremio = hasPermission('loyalty.redeem')
+  /**
+   * Después del cobro: entrega el premio si se marcó (queda ligado a la orden)
+   * y lee la tarjeta como quedó con esta venta, para el ticket. Nada de esto
+   * frena la venta, que ya está guardada.
+   */
+  const tarjetaDespuesDelCobro = useCallback(async (orderId: string, clienteId: string | null) => {
+    if (!clienteId) return undefined
+    if (entregarPremioAhora && tarjetaFrecuente && tarjetaFrecuente.available > 0) {
+      try {
+        await entregarPremio(clienteId, orderId, 'Entregado en el POS')
+        toast.success(`Premio entregado: ${tarjetaFrecuente.reward}`)
+      } catch (e) {
+        toast.error(`La venta se registró, pero el premio no: ${e instanceof Error ? e.message : 'error'}. Entrégalo desde Clientes frecuentes.`,
+          { duration: 10000 })
+      }
+    }
+    return tarjetaTicketDeOrden(orderId)
+  }, [entregarPremioAhora, tarjetaFrecuente])
   const puedeVenderSeguro = Boolean(
     (mode === 'flotilla' ? fleetCompany?.customer_id : clienteVenta?.id)
     && vehiculoDelCliente?.plate
@@ -1610,9 +1634,10 @@ export function POSPage() {
       }
 
       const titular = mode === 'flotilla' ? (fleetCompany?.trade_name ?? undefined) : (clienteVenta ? displayName(clienteVenta) : undefined)
+      const tarjeta = await tarjetaDespuesDelCobro(sale.order_id, clienteId)
       try {
         const emisor = await emisorParaTicket(branchId, !!dte)
-        await imprimirTicketEnSegundoPlano(buildTicketArgsFromPosMulti(sale, emisor, {
+        await imprimirTicketEnSegundoPlano({ tarjeta, ...buildTicketArgsFromPosMulti(sale, emisor, {
           clienteNombre: receptor ? displayName(receptor)
             : sale.facturacion_diferida ? (mode === 'flotilla' ? fleetCompany?.trade_name : displayName(clienteVenta)) : undefined,
           clienteDoc: receptor
@@ -1620,7 +1645,7 @@ export function POSPage() {
             : undefined,
           metodoPago: PAYMENT_METHODS.find(p => p.id === selectedPayment)?.label,
           branchName: (currentBranch as any)?.name,
-        }, dte))
+        }, dte) })
         for (let i = 1; i < sale.lineas.length; i++) {
           await imprimirTicketEnSegundoPlano(buildTicketOrdenDeLavado(sale, sale.lineas[i], i + 1, MARCA, titular))
         }
@@ -1641,7 +1666,8 @@ export function POSPage() {
       toast.error(err?.message ?? 'Error al crear la orden')
     }
     setSubmitting(false)
-  }, [branchId, emiteDte, mode, fleetCompany, customer, clienteVenta, lineasOrden, total, selectedPayment, currentBranch])
+  }, [branchId, emiteDte, mode, fleetCompany, customer, clienteVenta, lineasOrden, total, selectedPayment, currentBranch,
+      tarjetaDespuesDelCobro])
 
   const handleBillingConfirm = useCallback(async (billing: BillingInfo) => {
     setShowBillingModal(false)
@@ -1738,11 +1764,13 @@ export function POSPage() {
       // orden que lee el equipo en piso. Con DTE sale DESPUÉS del sello de
       // Hacienda. Si la impresión falla, el cobro ya quedó registrado: sólo se
       // avisa, no se revierte.
+      const tarjeta = await tarjetaDespuesDelCobro(sale.order_id,
+        (mode === 'flotilla' ? fleetCompany?.customer_id : clienteVenta?.id) ?? null)
       try {
         // Con DTE es un documento fiscal y exige el emisor completo; sin él,
         // el ticket sale aunque falte configuración, rotulado sin validez.
         const emisor = await emisorParaTicket(branchId, !!dte)
-        await imprimirTicketEnSegundoPlano(buildTicketArgsFromPos(sale, emisor, {
+        await imprimirTicketEnSegundoPlano({ tarjeta, ...buildTicketArgsFromPos(sale, emisor, {
           clienteNombre: receptor ? displayName(receptor)
             : sale.facturacion_diferida ? (mode === 'flotilla' ? fleetCompany?.trade_name : displayName(clienteVenta)) : undefined,
           clienteDoc: receptor
@@ -1756,7 +1784,7 @@ export function POSPage() {
           aspiradoPrecio: aspiradoPrice,
           soloAdicionales,
           branchName: (currentBranch as any)?.name,
-        }, dte))
+        }, dte) })
       } catch (e) {
         toast.error(e instanceof Error ? e.message : 'La venta se guardó, pero no se pudo abrir el ticket')
       }
@@ -1791,7 +1819,8 @@ export function POSPage() {
     setSubmitting(false)
   }, [branchId, emiteDte, mode, fleetCompany, fleetVehicle, customer, clienteVenta, svc, selectedSize, total, selectedPayment,
       withAspirado, aspiradoPrice, currentBranch, seguroActivo, seguroPrice,
-      canjeandoSeguro, codigoSeguro, polizaVigente, vehiculoElegido, cortesiaActiva, vehiculoId, multi, cobrarVariosCarros, soloAdicionales])
+      canjeandoSeguro, codigoSeguro, polizaVigente, vehiculoElegido, cortesiaActiva, vehiculoId, multi, cobrarVariosCarros, soloAdicionales,
+      tarjetaDespuesDelCobro])
 
   // Con cupón el botón sólo se habilita si el cupón existe y está sin usar:
   // canjear uno ya utilizado o inexistente falla en el servidor, y es mejor
@@ -1897,6 +1926,19 @@ export function POSPage() {
   useEffect(() => {
     if (selectedPayment === 'credito' && !creditoCaja?.habilitado) setSelectedPayment('efectivo')
   }, [creditoCaja, selectedPayment])
+
+  // Tarjeta de cliente frecuente (0087): todos los carros del cliente suman.
+  // entregarPremioAhora = el premio ganado se entrega con esta venta.
+  useEffect(() => {
+    setTarjetaFrecuente(null); setEntregarPremioAhora(false)
+    if (!clienteDeOrden) return
+    let vivo = true
+    tarjetaDeCliente(clienteDeOrden)
+      .then(t => { if (vivo) setTarjetaFrecuente(t) })
+      .catch(() => undefined)
+    return () => { vivo = false }
+  }, [clienteDeOrden])
+
 
   /**
    * ¿Este carro ya tiene seguro vigente?
@@ -2258,6 +2300,10 @@ export function POSPage() {
                     Carnet <span className="font-mono">{beneficio.carnet}</span> · se cobran los precios del beneficio
                   </div>
                 </div>
+              )}
+              {customer && tarjetaFrecuente && (
+                <TarjetaFrecuenteBanner tarjeta={tarjetaFrecuente} entregar={entregarPremioAhora}
+                  onEntregar={setEntregarPremioAhora} puedeEntregar={puedeEntregarPremio}/>
               )}
               {customer && (
                 <div className="card" style={{ padding: 12, marginTop: 10 }}>

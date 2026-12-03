@@ -15,6 +15,7 @@ const RegistroPage = lazy(() => import('./pages/RegistroPage').then(m => ({ defa
 const BeneficioRegistroPage = lazy(() => import('./pages/BeneficioRegistroPage').then(m => ({ default: m.BeneficioRegistroPage })))
 const DashboardPage = lazy(() => import('./pages/DashboardPage').then(m => ({ default: m.DashboardPage })))
 const CustomersPage = lazy(() => import('./pages/CustomersPage').then(m => ({ default: m.CustomersPage })))
+const ClientesFrecuentesPage = lazy(() => import('./pages/ClientesFrecuentesPage').then(m => ({ default: m.ClientesFrecuentesPage })))
 const POSPage = lazy(() => import('./pages/POSPage').then(m => ({ default: m.POSPage })))
 const OrdersPage = lazy(() => import('./pages/OrdersPage').then(m => ({ default: m.OrdersPage })))
 const PlaceholderPage = lazy(() => import('./pages/PlaceholderPage').then(m => ({ default: m.PlaceholderPage })))
@@ -135,6 +136,7 @@ export default function App() {
                 <Route path="/rain"        element={<ScreenGuard permission="screens.rain"><SegurosPage/></ScreenGuard>}/>
                 <Route path="/machines"    element={<ScreenGuard permission="plc.read"><AnalisisMaquinasPage/></ScreenGuard>}/>
                 <Route path="/customers"   element={<ScreenGuard permission="screens.customers"><CustomersPage/></ScreenGuard>}/>
+                <Route path="/clientes-frecuentes" element={<ScreenGuard permission="screens.loyalty"><ClientesFrecuentesPage/></ScreenGuard>}/>
                 <Route path="/pos"         element={<ScreenGuard permission="screens.pos"><POSPage/></ScreenGuard>}/>
                 <Route path="/orders"      element={<ScreenGuard permission="screens.orders"><OrdersPage/></ScreenGuard>}/>
                 <Route path="/analytics"   element={<ScreenGuard permission="screens.analytics"><AnalyticsPage/></ScreenGuard>}/>

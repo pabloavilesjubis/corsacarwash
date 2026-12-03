@@ -151,6 +151,16 @@ const screenIcons: Record<string, React.ReactNode> = {
   ),
   dashboard: icons.dashboard,
   customers: icons.customers,
+  // Clientes frecuentes: un carrito con una estrella.
+  loyalty: (
+    <Icon>
+      <path d="M3 17v-3.5l2-1 2.5-3h7l2.5 3 3 1V17h-2"/>
+      <path d="M7 17h6"/>
+      <circle cx="5.5" cy="17" r="1.8"/>
+      <circle cx="15.5" cy="17" r="1.8"/>
+      <path d="M19 2.5l.9 1.9 2 .3-1.5 1.4.4 2-1.8-1-1.8 1 .4-2-1.5-1.4 2-.3z"/>
+    </Icon>
+  ),
   analytics: icons.analytics,
   receivables: icons.receivable,
   // Cierres de caja: un billete.
