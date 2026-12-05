@@ -13,7 +13,7 @@ import {
 export function Encabezado({ titulo, subtitulo, servicio, accion }: {
   titulo: string
   subtitulo: React.ReactNode
-  servicio: EstadoServicio | null
+  servicio: (EstadoServicio & { reintentar?: () => void; consultando?: boolean }) | null
   accion?: React.ReactNode
 }) {
   return (
@@ -34,8 +34,19 @@ export function Encabezado({ titulo, subtitulo, servicio, accion }: {
         <div className="alert-banner danger">
           <div className="alert-body">
             <div className="alert-title">El servicio fiscal no está disponible</div>
-            <div className="alert-desc">{servicio.mensaje ?? 'No se puede emitir hasta que vuelva.'} El historial sí se puede consultar.</div>
+            <div className="alert-desc">
+              {servicio.mensaje ?? 'No se puede emitir hasta que vuelva.'}{' '}
+              El historial sí se puede consultar
+              {servicio.ambienteSupuesto && <> (se muestra {servicio.ambiente === '01' ? 'Producción' : 'el ambiente de pruebas'}, el último conocido)</>}.
+              {servicio.reintentar && ' La pantalla vuelve a probar sola cada 30 segundos.'}
+            </div>
           </div>
+          {servicio.reintentar && (
+            <button className="btn btn-ghost btn-sm" onClick={servicio.reintentar}
+                    disabled={servicio.consultando}>
+              {servicio.consultando ? 'Probando…' : 'Reintentar'}
+            </button>
+          )}
         </div>
       )}
     </>

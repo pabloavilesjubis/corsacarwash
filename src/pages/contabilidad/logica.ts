@@ -3,17 +3,55 @@
  * componentes (así comunes.tsx conserva el recargado en caliente).
  */
 
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import toast from 'react-hot-toast'
 import {
   fetchEstadoServicio, type EstadoServicio, type Persona, type ResultadoFiscal,
 } from '../../services/fiscal.service'
 
-/** Contra qué ambiente de Hacienda emite el servicio fiscal. */
-export function useServicioFiscal(): EstadoServicio | null {
+export type ServicioFiscal = EstadoServicio & {
+  /** Vuelve a consultar ya, sin esperar al próximo intento automático. */
+  reintentar: () => void
+  consultando: boolean
+}
+
+const REINTENTO_MS = 30_000
+
+/**
+ * Contra qué ambiente de Hacienda emite el servicio fiscal. Si no está
+ * disponible, vuelve a preguntar cada 30 s: una caída pasajera no deja la
+ * pantalla bloqueada hasta que alguien recargue.
+ */
+export function useServicioFiscal(): ServicioFiscal | null {
   const [estado, setEstado] = useState<EstadoServicio | null>(null)
-  useEffect(() => { fetchEstadoServicio().then(setEstado) }, [])
-  return estado
+  const [consultando, setConsultando] = useState(true)
+  const [intento, setIntento] = useState(0)
+
+  useEffect(() => {
+    let vigente = true
+    fetchEstadoServicio().then(e => {
+      if (!vigente) return
+      setEstado(e)
+      setConsultando(false)
+    })
+    return () => { vigente = false }
+  }, [intento])
+
+  const reintentar = useCallback(() => {
+    setConsultando(true)
+    setIntento(i => i + 1)
+  }, [])
+
+  const caido = estado ? !estado.disponible : false
+  useEffect(() => {
+    if (!caido || consultando) return
+    const t = setTimeout(reintentar, REINTENTO_MS)
+    return () => clearTimeout(t)
+  }, [caido, consultando, reintentar])
+  return useMemo(
+    () => (estado ? { ...estado, reintentar, consultando } : null),
+    [estado, reintentar, consultando],
+  )
 }
 
 /**

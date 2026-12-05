@@ -244,20 +244,69 @@ export interface EstadoServicio {
   /** Ambiente al que transmite el Worker. Es el que se muestra y se filtra. */
   ambiente: Ambiente
   mensaje?: string
+  /**
+   * El Worker no contestó y el ambiente es el último que se le conoció (o el
+   * del build). Sirve para mostrar el historial, no para decidir una emisión.
+   */
+  ambienteSupuesto?: boolean
+}
+
+const CLAVE_AMBIENTE = 'corsa.fiscal.ambiente'
+
+/**
+ * El ambiente a usar cuando el Worker no contesta. Antes era siempre '00', y
+ * con el servicio caído el historial de producción quedaba vacío aunque el
+ * aviso dijera que se podía consultar.
+ */
+function ambienteConocido(): Ambiente {
+  try {
+    const guardado = localStorage.getItem(CLAVE_AMBIENTE)
+    if (guardado === '00' || guardado === '01') return guardado
+  } catch { /* sin localStorage */ }
+  return import.meta.env.PROD ? '01' : '00'
 }
 
 /** Pregunta al Worker contra qué ambiente de Hacienda está emitiendo. */
 export async function fetchEstadoServicio(): Promise<EstadoServicio> {
-  if (!URL_FISCAL) {
-    return { disponible: false, ambiente: '00',
-      mensaje: 'Falta VITE_FISCAL_API_URL: la app no sabe dónde está el servicio fiscal.' }
-  }
+  const caido = (mensaje: string): EstadoServicio =>
+    ({ disponible: false, ambiente: ambienteConocido(), ambienteSupuesto: true, mensaje })
+
+  if (!URL_FISCAL) return caido('Falta VITE_FISCAL_API_URL: la app no sabe dónde está el servicio fiscal.')
+
+  const url = `${URL_FISCAL}/health`
+  let res: Response
   try {
-    const res = await fetch(`${URL_FISCAL}/health`)
-    const cuerpo = await res.json()
-    return { disponible: res.ok, ambiente: cuerpo.mh === 'production' ? '01' : '00' }
+    res = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(10_000) })
+  } catch (e) {
+    if ((e as Error)?.name === 'TimeoutError') {
+      return caido('El servicio fiscal tardó más de 10 segundos en contestar. Revisá la conexión a internet de esta PC.')
+    }
+    return caido(await diagnosticarFallaDeRed(url))
+  }
+
+  let cuerpo: any = null
+  try { cuerpo = await res.json() } catch { /* no es JSON */ }
+  if (!res.ok || !cuerpo) {
+    return caido(`El servicio fiscal contestó con un error (HTTP ${res.status}).`)
+  }
+  const ambiente: Ambiente = cuerpo.mh === 'production' ? '01' : '00'
+  try { localStorage.setItem(CLAVE_AMBIENTE, ambiente) } catch { /* sin localStorage */ }
+  return { disponible: true, ambiente }
+}
+
+/**
+ * Un fetch normal no distingue "no hay red" de "el Worker no acepta este
+ * origen" (CORS): los dos dan TypeError. Uno en modo no-cors sí: si llega a
+ * algo, el servidor está arriba y lo que falla es la dirección de la app.
+ */
+async function diagnosticarFallaDeRed(url: string): Promise<string> {
+  try {
+    await fetch(url, { mode: 'no-cors', cache: 'no-store', signal: AbortSignal.timeout(8_000) })
+    return `El servicio fiscal está en línea pero no acepta pedidos desde ${location.origin}. ` +
+      'Abrí la app desde https://corsacarwash.vercel.app.'
   } catch {
-    return { disponible: false, ambiente: '00', mensaje: 'El servicio fiscal no responde.' }
+    return 'No se pudo conectar con el servicio fiscal desde esta PC. Revisá la conexión a internet, ' +
+      'el antivirus o un bloqueador de anuncios que pueda estar bloqueando fiscal-corsa.airboxpipeline.com.'
   }
 }
 
