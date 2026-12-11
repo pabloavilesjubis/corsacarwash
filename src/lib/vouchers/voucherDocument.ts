@@ -45,6 +45,19 @@ export function fondoDeCupon(v: Pick<CuponImprimible, 'fondo_cupon'>): string {
 }
 
 /**
+ * Artes cuyo logo de cliente baja más que el de TP (casi hasta la mitad del
+ * cupón). Con la tarjeta normal quedaría pegada al logo: se usa una más baja.
+ */
+const FONDOS_LOGO_ALTO = new Set([
+  '/cupones/fondo-cupon-inversiones-alpha.png',
+])
+
+/** Artes de clientes que pidieron que el cupón no muestre lo que costó. */
+const FONDOS_SIN_VALOR = new Set([
+  '/cupones/fondo-cupon-inversiones-alpha.png',
+])
+
+/**
  * `base` es el origen de la app (https://…). En el navegador sale solo; el
  * servidor de correo lo pasa, porque allá no hay window y el PDF necesita la
  * URL completa del QR y del fondo.
@@ -83,9 +96,10 @@ function qrSrc(data: string): string {
 function voucherCard(v: CuponImprimible, base?: string): string {
   // El arte genérico no tiene logo en la esquina del talón: la tarjeta va
   // centrada y más grande. El de un cliente (TP) sí lo tiene: queda abajo.
-  const generico = fondoDeCupon(v) === FONDO_CUPON
+  const fondo = fondoDeCupon(v)
+  const clase = fondo === FONDO_CUPON ? ' generico' : FONDOS_LOGO_ALTO.has(fondo) ? ' logo-alto' : ''
   return `
-  <section class="voucher${generico ? ' generico' : ''}" style="background-image: url('${esc(origen(base) + fondoDeCupon(v))}')">
+  <section class="voucher${clase}" style="background-image: url('${esc(origen(base) + fondoDeCupon(v))}')">
     <div class="left">
       <div class="includes">
         ${v.includes_aspirado
@@ -106,7 +120,9 @@ function voucherCard(v: CuponImprimible, base?: string): string {
       <div class="seq">Correlativo ${String(v.sequence_number).padStart(6, '0')}</div>
       <img class="qr" src="${esc(qrSrc(voucherValidationUrl(v, base)))}" alt="QR de validación ${esc(v.code)}"/>
       <div class="qr-note">Escaneá para validar</div>
-      <div class="value">${v.is_gift ? 'REGALÍA' : `Valor ${money(v.unit_value)}`}</div>
+      ${v.is_gift ? '<div class="value">REGALÍA</div>'
+        : FONDOS_SIN_VALOR.has(fondo) ? ''
+        : `<div class="value">Valor ${money(v.unit_value)}</div>`}
       </div>
     </div>
   </section>`
@@ -203,6 +219,13 @@ export function buildVouchersHTML(vouchers: CuponImprimible[], unico = false, op
   .generico .qr { width: 33mm; height: 33mm; margin-top: 2mm; }
   .generico .qr-note { font-size: 8px; margin-top: 1mm; }
   .generico .value { font-size: 12.5px; margin-top: 1.2mm; }
+
+  /* Logo de cliente que baja hasta ~38 mm: tarjeta más baja para dejar aire. */
+  .logo-alto .stub { padding: 1.5mm 3mm; }
+  .logo-alto .code { font-size: 20px; }
+  .logo-alto .qr { width: 19mm; height: 19mm; margin-top: 0.8mm; }
+  .logo-alto .qr-note { margin-top: 0.3mm; }
+  .logo-alto .value { margin-top: 0.5mm; }
 
   @media print {
     body { -webkit-print-color-adjust: exact; print-color-adjust: exact; }

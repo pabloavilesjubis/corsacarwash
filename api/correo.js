@@ -967,6 +967,12 @@ function fondoDeCupon(v) {
   const f = v.fondo_cupon;
   return f && /^\/cupones\/[a-z0-9-]+\.png$/.test(f) ? f : FONDO_CUPON;
 }
+var FONDOS_LOGO_ALTO = /* @__PURE__ */ new Set([
+  "/cupones/fondo-cupon-inversiones-alpha.png"
+]);
+var FONDOS_SIN_VALOR = /* @__PURE__ */ new Set([
+  "/cupones/fondo-cupon-inversiones-alpha.png"
+]);
 function origen(base) {
   if (base) return base.replace(/\/$/, "");
   return typeof window !== "undefined" ? window.location.origin : "";
@@ -985,9 +991,10 @@ function qrSrc(data) {
   return `https://api.qrserver.com/v1/create-qr-code/?size=260x260&margin=0&qzone=1&data=${encodeURIComponent(data)}`;
 }
 function voucherCard(v, base) {
-  const generico = fondoDeCupon(v) === FONDO_CUPON;
+  const fondo = fondoDeCupon(v);
+  const clase = fondo === FONDO_CUPON ? " generico" : FONDOS_LOGO_ALTO.has(fondo) ? " logo-alto" : "";
   return `
-  <section class="voucher${generico ? " generico" : ""}" style="background-image: url('${esc4(origen(base) + fondoDeCupon(v))}')">
+  <section class="voucher${clase}" style="background-image: url('${esc4(origen(base) + fondoDeCupon(v))}')">
     <div class="left">
       <div class="includes">
         ${v.includes_aspirado ? '<span class="pill">Incluye aspirado de interiores</span>' : '<span class="pill pill-muted">Sin aspirado</span>'}
@@ -1006,7 +1013,7 @@ function voucherCard(v, base) {
       <div class="seq">Correlativo ${String(v.sequence_number).padStart(6, "0")}</div>
       <img class="qr" src="${esc4(qrSrc(voucherValidationUrl(v, base)))}" alt="QR de validaci\xF3n ${esc4(v.code)}"/>
       <div class="qr-note">Escane\xE1 para validar</div>
-      <div class="value">${v.is_gift ? "REGAL\xCDA" : `Valor ${money4(v.unit_value)}`}</div>
+      ${v.is_gift ? '<div class="value">REGAL\xCDA</div>' : FONDOS_SIN_VALOR.has(fondo) ? "" : `<div class="value">Valor ${money4(v.unit_value)}</div>`}
       </div>
     </div>
   </section>`;
@@ -1093,6 +1100,13 @@ function buildVouchersHTML(vouchers, unico = false, opciones = {}) {
   .generico .qr { width: 33mm; height: 33mm; margin-top: 2mm; }
   .generico .qr-note { font-size: 8px; margin-top: 1mm; }
   .generico .value { font-size: 12.5px; margin-top: 1.2mm; }
+
+  /* Logo de cliente que baja hasta ~38 mm: tarjeta m\xE1s baja para dejar aire. */
+  .logo-alto .stub { padding: 1.5mm 3mm; }
+  .logo-alto .code { font-size: 20px; }
+  .logo-alto .qr { width: 19mm; height: 19mm; margin-top: 0.8mm; }
+  .logo-alto .qr-note { margin-top: 0.3mm; }
+  .logo-alto .value { margin-top: 0.5mm; }
 
   @media print {
     body { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
